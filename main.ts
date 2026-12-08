@@ -22,6 +22,45 @@ import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTE
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// Kickoff Clash pre-flight: catch a broken entry here, before anything is copied.
+// A failure this early is a fast local error; the same fault found by the grader
+// would cost a whole submission.
+const gameDir = join(here, 'game');
+const shotsDir = join(here, 'screenshots');
+if (!existsSync(join(gameDir, 'index.html')) || !lstatSync(join(gameDir, 'index.html')).isFile()) {
+  console.error('Kickoff Clash: game/index.html is missing or not a file; nothing to hand in.');
+  process.exit(1);
+}
+const tally = (dir: string): { files: number; bytes: number; scripts: number } => {
+  let files = 0, bytes = 0, scripts = 0;
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) {
+        files++;
+        bytes += lstatSync(p).size;
+        if (e.name.endsWith('.js') || e.name.endsWith('.mjs')) scripts++;
+      }
+    }
+  };
+  walk(dir);
+  return { files, bytes, scripts };
+};
+const gameStats = tally(gameDir);
+if (gameStats.scripts < 1) {
+  console.error('Kickoff Clash: game/ holds no .js source file; the game would be an empty page.');
+  process.exit(1);
+}
+const shots = existsSync(shotsDir)
+  ? readdirSync(shotsDir, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name).sort()
+  : [];
+if (shots.length < 3 || shots.length > 4) {
+  console.error(`Kickoff Clash: screenshots/ holds ${shots.length} images, need 3 or 4 (the first by name is the cover).`);
+  process.exit(1);
+}
+console.log(`Kickoff Clash: handing in ${gameStats.files} game files (${gameStats.bytes} bytes, ${gameStats.scripts} scripts) and ${shots.length} screenshots to ${out}`);
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
